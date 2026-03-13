@@ -1,7 +1,11 @@
 __pycache__/
 *.pyc
+*.pyo
 .env
 .DS_Store
-*.log
-checkpoint/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
 target/
+checkpoints/

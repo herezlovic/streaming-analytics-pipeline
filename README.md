@@ -1,122 +1,115 @@
-# 🚗 Real-Time Streaming Analytics Pipeline
+# 🚦 Real-Time Streaming Analytics Pipeline
 
-A production-grade **real-time data engineering pipeline** that streams vehicle GPS telemetry through **Apache Kafka → Apache Spark Structured Streaming → Redis → Flask API → Plotly Dash Dashboard**, with built-in anomaly detection.
+A production-grade **real-time data engineering pipeline** that processes high-volume web traffic events using **Apache Kafka**, **Apache Spark Structured Streaming**, **Flask**, and **Plotly** — all orchestrated with **Docker Compose**.
 
 ---
 
 ## 🏗️ Architecture
 
 ```
-┌─────────────────┐     ┌───────────┐     ┌──────────────────────┐
-│  Data Generator │────▶│   Kafka   │────▶│   Spark Streaming    │
-│  100 vehicles   │     │  Topic:   │     │  - Windowed agg.     │
-│  50 events/sec  │     │ telemetry │     │  - Anomaly detection │
-└─────────────────┘     └───────────┘     └──────────┬───────────┘
-                                                       │
-                                               ┌───────▼───────┐
-                                               │     Redis     │
-                                               │  (results +   │
-                                               │   anomalies)  │
-                                               └───────┬───────┘
-                                                       │
-                                          ┌────────────▼────────────┐
-                                          │       Flask API          │
-                                          │  /api/cities/all/stats   │
-                                          │  /api/anomalies          │
-                                          │  /api/metrics/overview   │
-                                          └────────────┬────────────┘
-                                                       │
-                                          ┌────────────▼────────────┐
-                                          │    Plotly Dash           │
-                                          │  Real-time dashboard     │
-                                          │  Auto-refresh 3s         │
-                                          └─────────────────────────┘
+Data Generator
+  (Python producer)
+       │
+       ▼  [web-traffic topic]
+  Apache Kafka
+       │
+       ▼
+ Spark Structured Streaming
+  ├── Windowed metrics (30s windows)
+  ├── Anomaly detection
+  └── Top endpoints analysis
+       │
+       ├──► [traffic-analytics topic]
+       └──► [traffic-anomalies topic]
+                │
+                ▼
+          Flask REST API
+          + Redis cache
+                │
+                ▼
+       Plotly Live Dashboard
+         (auto-refreshes 5s)
 ```
 
 ---
 
-## 📁 Project Structure
+## 📦 Components
 
-```
-streaming-analytics-pipeline/
-├── data_generator/          # Kafka producer — simulates 100 vehicles
-│   ├── generator.py
-│   ├── Dockerfile
-│   └── requirements.txt
-├── spark/                   # Spark Structured Streaming job
-│   ├── streaming_job.py
-│   ├── submit_spark_job.sh
-│   └── requirements.txt
-├── anomaly_detection/       # Rule-based + statistical anomaly detection
-│   └── detector.py
-├── flask_api/               # REST API serving Redis results
-│   ├── app.py
-│   ├── Dockerfile
-│   └── requirements.txt
-├── dashboard/               # Plotly Dash real-time dashboard
-│   ├── app.py
-│   ├── Dockerfile
-│   └── requirements.txt
-├── tests/                   # Unit tests
-│   └── test_anomaly_detection.py
-├── .github/workflows/
-│   └── ci.yml               # GitHub Actions CI
-├── docker-compose.yml
-└── README.md
-```
+| Service | Tech | Port | Purpose |
+|---------|------|------|---------|
+| `data-generator` | Python | — | Simulates 50 req/s web traffic with injected anomalies |
+| `kafka` | Confluent Kafka 7.4 | 9092 | Message broker |
+| `zookeeper` | Confluent ZK | 2181 | Kafka coordination |
+| `kafka-ui` | Provectus UI | 8080 | Browse Kafka topics |
+| `spark-master` | Bitnami Spark 3.4 | 8081 | Streaming job master |
+| `spark-worker` | Bitnami Spark 3.4 | — | Streaming job executor |
+| `flask-api` | Flask 3.0 | 5000 | REST API + Live Dashboard |
+| `redis` | Redis 7 | 6379 | Metrics cache |
 
 ---
 
-## 🚀 Quick Start
+## 🚀 Getting Started
 
 ### Prerequisites
-- Docker + Docker Compose
+- Docker Desktop (or Docker Engine + Compose plugin)
 - 8GB RAM recommended
 
-### Run the full pipeline
+### Run the pipeline
 
 ```bash
-# Clone
+# Clone the repo
 git clone https://github.com/herezlovic/streaming-analytics-pipeline.git
 cd streaming-analytics-pipeline
 
 # Start all services
-docker-compose up -d
+docker compose up --build
 
-# Wait ~30 seconds for Kafka/Spark to initialize, then submit the Spark job
-bash spark/submit_spark_job.sh
+# In a new terminal, submit the Spark job
+docker exec spark-master spark-submit \
+  --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.4.0 \
+  /opt/spark-apps/streaming_job.py
 ```
 
-### Access the services
+### Access dashboards
 
-| Service | URL | Description |
-|---------|-----|-------------|
-| **Dashboard** | http://localhost:8050 | Live Plotly dashboard |
-| **Flask API** | http://localhost:5000 | REST API |
-| **Kafka UI** | http://localhost:8080 | Kafka topic browser |
-| **Spark UI** | http://localhost:8081 | Spark job monitoring |
+| URL | Description |
+|-----|-------------|
+| http://localhost:5000 | 📊 Live Analytics Dashboard |
+| http://localhost:8080 | 🔍 Kafka Topic Browser |
+| http://localhost:8081 | ⚡ Spark Master UI |
 
 ---
 
-## 📊 What the Pipeline Does
+## 📊 Dashboard Features
 
-### Data Generation
-Simulates a fleet of 100 vehicles across 4 US cities (New York, Los Angeles, Chicago, Houston), each emitting GPS coordinates, speed, acceleration, engine temperature, fuel level, and RPM at 50 events/second. 3% of events have injected anomalies.
+- **KPI cards**: requests/30s, error rate %, avg response time, anomaly count
+- **Request volume chart**: area chart of traffic over time
+- **Error rate trend**: real-time error % per window
+- **Response time chart**: latency trend
+- **Anomaly breakdown**: pie chart by anomaly type
+- **Live anomaly table**: latest flagged events with severity badges
 
-### Anomaly Detection
-Two-layer detection system:
-- **Rule-based**: speeding (>130% of speed limit), harsh braking (<-4.5 m/s²), engine overheat (>110°C), low fuel, RPM overrev
-- **Statistical**: Z-score outlier detection per vehicle using a rolling window baseline
+---
 
-### Spark Aggregations
-1-minute sliding windows (30-second slide) computing average/max speed, vehicle counts, anomaly rates, and engine temperature per city.
+## 🔍 Anomaly Detection
 
-### Dashboard Metrics
-- Active cities & vehicle counts
-- Average and max speed by city
-- Anomaly type distribution (pie chart)
-- Engine temperature with overheat threshold
-- Live anomaly event feed
+The `anomaly_detection/detector.py` module runs four detection strategies:
+
+| Strategy | Trigger | Severity |
+|----------|---------|----------|
+| **DDoS** | >20 req/s from single IP | CRITICAL |
+| **Brute Force** | 10+ consecutive 401s on `/auth` | HIGH |
+| **Data Exfiltration** | Response >200KB | HIGH |
+| **Port Scan** | IP hits >15 unique endpoints | MEDIUM |
+| **Slow Response** | Response time >5000ms | LOW |
+
+---
+
+## 🌊 Traffic Generator
+
+Produces realistic web traffic events at configurable rate (default: 50/s):
+- Normal traffic: mix of GET/POST/PUT across realistic endpoints
+- Anomaly injection: ~3% of events are anomalous (DDoS, brute force, port scan, exfiltration)
 
 ---
 
@@ -131,14 +124,11 @@ pytest tests/ -v
 
 ## ⚙️ Configuration
 
-Key environment variables (set in `docker-compose.yml`):
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `EVENTS_PER_SECOND` | 50 | Generator throughput |
-| `KAFKA_BOOTSTRAP_SERVERS` | kafka:29092 | Kafka address |
-| `REDIS_HOST` | redis | Redis hostname |
-| `TOPIC_NAME` | vehicle-telemetry | Kafka topic |
+| Env Var | Default | Description |
+|---------|---------|-------------|
+| `EVENTS_PER_SECOND` | 50 | Traffic generator rate |
+| `KAFKA_BOOTSTRAP_SERVERS` | `kafka:29092` | Kafka broker address |
+| `REDIS_HOST` | `redis` | Redis host |
 
 ---
 
